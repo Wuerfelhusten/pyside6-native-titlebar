@@ -113,7 +113,11 @@ extend-ignore-names = [
   "requireSupportedWindows", "setRegions", "setTall", "captionState",
   "setButtonColor", "buttonColor", "buttonColors", "resetButtonColors",
   "buttonColorsChanged", "handleMessage", "hitTest", "setCaptionState",
-  "setState",
+  "setState", "buttonBackground", "buttonForeground",
+  "buttonInactiveBackground", "buttonInactiveForeground",
+  "buttonHoverBackground", "buttonHoverForeground", "buttonPressedBackground",
+  "buttonPressedForeground", "closeHoverBackground", "closeHoverForeground",
+  "closePressedBackground", "closePressedForeground",
 ]
 
 [tool.ruff.lint.pydocstyle]

@@ -262,6 +262,23 @@ def test_caption_buttons_track_hover_and_click(
     _settle()
 
 
+def test_close_hover_paints_its_own_color_role(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """Paints the close hover from CLOSE_HOVER_BACKGROUND, not the red."""
+    bar = window.titleBar()
+    bar.setStyleSheet(
+        "#nativeTitleBar { qproperty-closeHoverBackground: #2255aa; }"
+    )
+    bar.ensurePolished()
+    _send(window, 0x00A0, int(geometry.HitArea.CLOSE))  # WM_NCMOUSEMOVE
+    window._integration.sync_safely()
+    image = bar.grab().toImage()
+    pixel = image.pixelColor(image.width() - 2, int(image.height() * 0.2))
+    assert pixel.name() == "#2255aa"
+    _send(window, 0x02A2, 0)  # WM_NCMOUSELEAVE
+
+
 def test_painted_buttons_use_resolved_background(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:

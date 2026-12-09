@@ -72,7 +72,7 @@ The title bar sits above the menu and toolbar areas. Standard methods such as `a
 
 Add controls with `window.titleBar().addWidget(widget)`. They receive normal Qt mouse, keyboard, and focus events. Free space remains available for dragging the window. `removeWidget(widget)` hides a control without deleting it; it stays owned by the title bar until reparented.
 
-Use `setWindowTitle()` and `setWindowIcon()` to update the caption, `window.titleBar().setTitleVisible(False)` or `setIconVisible(False)` to hide either element, and `window.setTallTitleBar(True)` for a taller caption area. Button colors follow `QPalette.Window` and `QPalette.WindowText`; the close button keeps its red Windows hover color.
+Use `setWindowTitle()` and `setWindowIcon()` to update the caption, `window.titleBar().setTitleVisible(False)` or `setIconVisible(False)` to hide either element, and `window.setTallTitleBar(True)` for a taller caption area. Button colors follow `QPalette.Window` and `QPalette.WindowText`; the close button turns Windows red under the pointer.
 
 Create and modify widgets on the QApplication GUI thread. Keep the standard window frame enabled; do not combine the library with frameless flags or another title bar integration. API details and ownership rules are documented in the docstrings.
 
@@ -96,9 +96,25 @@ bar.setButtonColor(role.HOVER_BACKGROUND, None)  # Restore one default.
 bar.resetButtonColors()  # Restore all palette-based defaults.
 ```
 
-`ButtonColorRole` provides `BACKGROUND` and `FOREGROUND` roles for the normal, `INACTIVE_`, `HOVER_`, and `PRESSED_` states. Overrides survive palette changes and reopening the window. `buttonColor()` and `buttonColors()` return independent copies of the resolved colors; `buttonColorsChanged` signals changes to explicit overrides, and the buttons repaint immediately.
+`ButtonColorRole` provides `BACKGROUND` and `FOREGROUND` roles for the normal, `INACTIVE_`, `HOVER_`, and `PRESSED_` states, plus `CLOSE_HOVER_` and `CLOSE_PRESSED_` roles for the close button. Overrides survive palette changes and reopening the window. `buttonColor()` and `buttonColors()` return independent copies of the resolved colors; `buttonColorsChanged` signals changes to explicit overrides, and the buttons repaint immediately.
 
-These settings affect the three caption buttons. Use the Qt palette for the surrounding title bar and title text. Background colors support transparency; foreground alpha is ignored. The close button keeps its red hover and pressed backgrounds.
+These settings affect the three caption buttons. Use the Qt palette or a style sheet for the surrounding title bar and title text. Background colors support transparency; foreground alpha is ignored. The close roles default to the Windows red with a white symbol.
+
+## Style sheets
+
+The title bar is selectable as `#nativeTitleBar`. `background` and `color` style the bar and title, and the caption button colors follow `color` automatically. Every `ButtonColorRole` is also a `QColor` property:
+
+```css
+#nativeTitleBar {
+    background: #1e1e1e;
+    color: #e0e0e0;
+    qproperty-buttonHoverBackground: #2d2d2d;
+    qproperty-buttonInactiveForeground: #7a7a7a;
+    qproperty-closeHoverBackground: #b02a1a;
+}
+```
+
+The properties are `buttonBackground`, `buttonForeground`, `buttonInactiveBackground`, `buttonInactiveForeground`, `buttonHoverBackground`, `buttonHoverForeground`, `buttonPressedBackground`, `buttonPressedForeground`, `closeHoverBackground`, `closeHoverForeground`, `closePressedBackground`, and `closePressedForeground`. A style sheet property sets the same override as `setButtonColor()`.
 
 ## Examples
 

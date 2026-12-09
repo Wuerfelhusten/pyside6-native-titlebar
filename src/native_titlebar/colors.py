@@ -3,7 +3,7 @@
 
 """Copyright (c) Modding Forge.
 
-Defines the color roles supported by native Windows caption buttons.
+Defines the color roles supported by the caption buttons.
 """
 
 import enum
@@ -12,9 +12,10 @@ import enum
 class ButtonColorRole(enum.Enum):
     """Identifies a caption button color for TitleBar.setButtonColor().
 
-    Colors apply to all three caption buttons. The close button keeps the
-    Windows red hover and pressed backgrounds. Background colors support
-    transparency; alpha in foreground colors is ignored.
+    The first eight roles apply to all three caption buttons. Hover and
+    pressed states of the close button use the CLOSE_ roles instead, which
+    default to the Windows red. Background colors support transparency;
+    alpha in foreground colors is ignored.
 
     Attributes:
         BACKGROUND: Background while the window is active.
@@ -25,6 +26,10 @@ class ButtonColorRole(enum.Enum):
         HOVER_FOREGROUND: Symbol color under the pointer.
         PRESSED_BACKGROUND: Background while a button is pressed.
         PRESSED_FOREGROUND: Symbol color while a button is pressed.
+        CLOSE_HOVER_BACKGROUND: Close button background under the pointer.
+        CLOSE_HOVER_FOREGROUND: Close button symbol under the pointer.
+        CLOSE_PRESSED_BACKGROUND: Close button background while pressed.
+        CLOSE_PRESSED_FOREGROUND: Close button symbol while pressed.
     """
 
     BACKGROUND = "button_background_color"
@@ -35,3 +40,7 @@ class ButtonColorRole(enum.Enum):
     HOVER_FOREGROUND = "button_hover_foreground_color"
     PRESSED_BACKGROUND = "button_pressed_background_color"
     PRESSED_FOREGROUND = "button_pressed_foreground_color"
+    CLOSE_HOVER_BACKGROUND = "close_hover_background_color"
+    CLOSE_HOVER_FOREGROUND = "close_hover_foreground_color"
+    CLOSE_PRESSED_BACKGROUND = "close_pressed_background_color"
+    CLOSE_PRESSED_FOREGROUND = "close_pressed_foreground_color"

@@ -32,10 +32,6 @@ _GLYPHS = {
     geometry.HitArea.CLOSE: "",
 }
 _RESTORE_GLYPH = ""
-# Windows 11 keeps a fixed red close button for hover and press.
-_CLOSE_HOVER = QtGui.QColor(196, 43, 28)
-_CLOSE_PRESSED = QtGui.QColor(196, 43, 28, 230)
-_CLOSE_FOREGROUND = QtGui.QColor(255, 255, 255)
 
 
 class CaptionButtons(QtWidgets.QWidget):
@@ -51,7 +47,7 @@ class CaptionButtons(QtWidgets.QWidget):
         """Creates transparent-for-input button painting.
 
         Args:
-            resolve_colors: Returns all eight resolved button colors.
+            resolve_colors: Returns every resolved button color role.
             parent: Owning title bar.
         """
         super().__init__(parent)
@@ -89,9 +85,16 @@ class CaptionButtons(QtWidgets.QWidget):
         role = colors.ButtonColorRole
         hovered = self._state.hovered == area
         pressed = hovered and self._state.pressed == area
+        if area == geometry.HitArea.CLOSE and pressed:
+            return (
+                palette[role.CLOSE_PRESSED_BACKGROUND],
+                palette[role.CLOSE_PRESSED_FOREGROUND],
+            )
         if area == geometry.HitArea.CLOSE and hovered:
-            background = _CLOSE_PRESSED if pressed else _CLOSE_HOVER
-            return background, _CLOSE_FOREGROUND
+            return (
+                palette[role.CLOSE_HOVER_BACKGROUND],
+                palette[role.CLOSE_HOVER_FOREGROUND],
+            )
         if pressed:
             return (
                 palette[role.PRESSED_BACKGROUND],

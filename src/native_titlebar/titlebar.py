@@ -23,6 +23,20 @@ from native_titlebar import colors
 from native_titlebar import geometry
 
 
+def _color_property(role: colors.ButtonColorRole) -> QtCore.Property:
+    """Exposes one button color role as a Qt property for style sheets."""
+
+    def read(bar: TitleBar) -> QtGui.QColor:
+        """Returns the resolved color of the role."""
+        return bar.buttonColor(role)
+
+    def write(bar: TitleBar, color: QtGui.QColor) -> None:
+        """Overrides the role, as setButtonColor() does."""
+        bar.setButtonColor(role, color)
+
+    return QtCore.Property(QtGui.QColor, read, write)
+
+
 class TitleBar(QtWidgets.QWidget):
     """A title bar with real Qt controls and optional window icon/title.
 
@@ -30,13 +44,43 @@ class TitleBar(QtWidgets.QWidget):
     Each registered widget and its descendants receive normal Qt input.
     Unoccupied space remains available for native window dragging.
 
+    Style sheets select it as #nativeTitleBar. Background and color style the
+    bar and title; every ButtonColorRole is also a QColor property, such as
+    qproperty-buttonHoverBackground or qproperty-closeHoverBackground.
+
     Attributes:
         geometryChanged: Emitted when native input regions need recalculation.
         buttonColorsChanged: Emitted when explicit button colors change.
+        buttonBackground: Qt property for ButtonColorRole.BACKGROUND.
+        buttonForeground: Qt property for ButtonColorRole.FOREGROUND.
+        buttonInactiveBackground: Qt property for INACTIVE_BACKGROUND.
+        buttonInactiveForeground: Qt property for INACTIVE_FOREGROUND.
+        buttonHoverBackground: Qt property for HOVER_BACKGROUND.
+        buttonHoverForeground: Qt property for HOVER_FOREGROUND.
+        buttonPressedBackground: Qt property for PRESSED_BACKGROUND.
+        buttonPressedForeground: Qt property for PRESSED_FOREGROUND.
+        closeHoverBackground: Qt property for CLOSE_HOVER_BACKGROUND.
+        closeHoverForeground: Qt property for CLOSE_HOVER_FOREGROUND.
+        closePressedBackground: Qt property for CLOSE_PRESSED_BACKGROUND.
+        closePressedForeground: Qt property for CLOSE_PRESSED_FOREGROUND.
     """
 
     geometryChanged = QtCore.Signal()
     buttonColorsChanged = QtCore.Signal()
+    _role = colors.ButtonColorRole
+    buttonBackground = _color_property(_role.BACKGROUND)
+    buttonForeground = _color_property(_role.FOREGROUND)
+    buttonInactiveBackground = _color_property(_role.INACTIVE_BACKGROUND)
+    buttonInactiveForeground = _color_property(_role.INACTIVE_FOREGROUND)
+    buttonHoverBackground = _color_property(_role.HOVER_BACKGROUND)
+    buttonHoverForeground = _color_property(_role.HOVER_FOREGROUND)
+    buttonPressedBackground = _color_property(_role.PRESSED_BACKGROUND)
+    buttonPressedForeground = _color_property(_role.PRESSED_FOREGROUND)
+    closeHoverBackground = _color_property(_role.CLOSE_HOVER_BACKGROUND)
+    closeHoverForeground = _color_property(_role.CLOSE_HOVER_FOREGROUND)
+    closePressedBackground = _color_property(_role.CLOSE_PRESSED_BACKGROUND)
+    closePressedForeground = _color_property(_role.CLOSE_PRESSED_FOREGROUND)
+    del _role
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         """Creates the Qt title bar content on the GUI thread.
@@ -73,8 +117,7 @@ class TitleBar(QtWidgets.QWidget):
         """Overrides one caption color, or restores its default with None.
 
         Overrides survive palette changes and native window recreation. A copy
-        of the color is stored and the buttons repaint immediately. The close
-        button keeps the Windows red hover/pressed background; foreground
+        of the color is stored and the buttons repaint immediately. Foreground
         alpha is ignored.
 
         Args:
@@ -115,13 +158,14 @@ class TitleBar(QtWidgets.QWidget):
         return self.buttonColors()[role]
 
     def buttonColors(self) -> dict[colors.ButtonColorRole, QtGui.QColor]:
-        """Returns independent copies of all eight resolved button colors.
+        """Returns independent copies of every resolved button color.
 
         Defaults follow the current palette. If its active and inactive text
         colors match, inactive symbols use 40 percent foreground contrast.
         Hover/pressed backgrounds blend 8/12 percent toward the foreground.
-        Overrides take precedence. These colors affect only the native buttons,
-        not the Qt title text, icon, or title bar background.
+        The close button defaults to the Windows red with a white symbol.
+        Overrides take precedence. These colors affect only the caption
+        buttons, not the Qt title text, icon, or title bar background.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.
