@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Modding Forge", email = "info@moddingforge.com" }]
 maintainers = [{ name = "Wuerfelhusten" }]
-keywords = ["pyside6", "qt", "windows", "titlebar", "winui", "gui", "native"]
+keywords = ["pyside6", "qt", "windows", "titlebar", "win32", "gui", "native"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Win32 (MS Windows)",
@@ -29,9 +29,6 @@ classifiers = [
 dependencies = [
   "typing-extensions>=4.5,<5",
   "PySide6>=6.8,<7",
-  "winui3-Microsoft.UI.Windowing[all]==3.2.1; sys_platform == 'win32'",
-  "winui3-Microsoft.UI.Interop==3.2.1; sys_platform == 'win32'",
-  "winui3-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap==3.2.1; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -68,7 +65,7 @@ exclude = ["**/__pycache__", "**/*.pyc"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers"
-markers = ["windows: requires real Windows HWNDs and Windows App Runtime 1.7"]
+markers = ["windows: requires real Windows HWNDs on a desktop session"]
 
 [tool.black]
 line-length = 80
@@ -96,9 +93,7 @@ ignore = [
 "tests/**" = ["S101", "PLR2004", "INP001"]
 # Examples are standalone programs rather than an importable package.
 "examples/**" = ["INP001"]
-# Only this backend must delay native imports until runtime bootstrap succeeds.
-"src/native_titlebar/platform/windows.py" = ["PLC0415"]
-# Integration tests inspect the internal Qt/WinRT boundary and inject failures.
+# Integration tests inspect the internal Qt/Win32 boundary and inject failures.
 "tests/test_windows_integration.py" = ["SLF001"]
 # CLI reports are intentional stdout output.
 "src/native_titlebar/__main__.py" = ["T201"]
@@ -115,9 +110,10 @@ extend-ignore-names = [
   "addWidget", "removeWidget", "addStretch", "setTitleVisible",
   "setIconVisible", "setNativeMetrics", "interactiveRectangles",
   "geometryChanged", "environmentReport", "physicalRect", "dragRectangles",
-  "ensureRuntime", "setRegions", "setPalette", "setTall",
+  "requireSupportedWindows", "setRegions", "setTall", "captionState",
   "setButtonColor", "buttonColor", "buttonColors", "resetButtonColors",
-  "buttonColorsChanged", "setButtonColors",
+  "buttonColorsChanged", "handleMessage", "hitTest", "setCaptionState",
+  "setState",
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -140,11 +136,6 @@ enable_error_code = [
 [[tool.mypy.overrides]]
 module = ["native_titlebar.*"]
 disallow_any_explicit = true
-
-[[tool.mypy.overrides]]
-# PyWinRT's namespace root lacks py.typed; follow its shipped .pyi files.
-module = ["winui3.*", "winrt.*"]
-follow_untyped_imports = true
 
 [tool.coverage.run]
 source = ["native_titlebar"]

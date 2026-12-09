@@ -21,7 +21,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Command-line arguments, or None to read the process arguments.
 
     Returns:
-        Zero if the runtime loads, or one if the environment is unsupported.
+        Zero if native windows are supported, or one otherwise.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -31,13 +31,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--version", action="version", version=_version.__version__
     )
     args = parser.parse_args(argv)
-    report = diagnostics.environmentReport(check_runtime=True)
+    report = diagnostics.environmentReport()
     if args.json:
         print(json.dumps(report, indent=2))
     else:
         for key, value in report.items():
             print(f"{key}: {value}")
-    return 0 if report["runtime_available"] else 1
+    return 0 if report["supported"] else 1
 
 
 if __name__ == "__main__":

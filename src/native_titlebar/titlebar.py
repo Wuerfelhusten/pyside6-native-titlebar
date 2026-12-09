@@ -16,6 +16,7 @@ from PySide6 import QtWidgets
 import shiboken6
 import typing_extensions
 
+from native_titlebar import _caption_buttons
 from native_titlebar import _colors
 from native_titlebar import _qt
 from native_titlebar import colors
@@ -57,6 +58,9 @@ class TitleBar(QtWidgets.QWidget):
         self._native_right = 138
         self._title_visible = True
         self._icon_visible = True
+        # Caption buttons sit outside the layout, in the right native inset.
+        self._caption = _caption_buttons.CaptionButtons(self.buttonColors, self)
+        self.buttonColorsChanged.connect(self._caption.update)
         self._layout = QtWidgets.QHBoxLayout(self)
         self._layout.setSpacing(8)
         self._layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -69,9 +73,9 @@ class TitleBar(QtWidgets.QWidget):
         """Overrides one caption color, or restores its default with None.
 
         Overrides survive palette changes and native window recreation. A copy
-        of the color is stored. Native updates run on the next event-loop turn.
-        Windows owns focus transitions and the close button's hover/pressed
-        backgrounds; foreground alpha is ignored by Windows.
+        of the color is stored and the buttons repaint immediately. The close
+        button keeps the Windows red hover/pressed background; foreground
+        alpha is ignored.
 
         Args:
             role: Native caption button state and foreground/background role.
@@ -304,7 +308,25 @@ class TitleBar(QtWidgets.QWidget):
         self._native_left, self._native_right = metrics[1:]
         self.setFixedHeight(metrics[0])
         self._update_margins()
+        self._place_caption()
         self.update()
+
+    def setCaptionState(self, state: geometry.CaptionState) -> None:
+        """Applies caption button state reported by the Win32 frame.
+
+        Args:
+            state: Visible buttons and their pointer states.
+        """
+        self._caption.setState(state)
+
+    def _place_caption(self) -> None:
+        """Keeps the caption buttons in the right native inset."""
+        self._caption.setGeometry(
+            self.width() - self._native_right,
+            0,
+            self._native_right,
+            self.height(),
+        )
 
     def _update_margins(self) -> None:
         """Reserves left space only for the painted caption content."""
@@ -400,6 +422,8 @@ class TitleBar(QtWidgets.QWidget):
     def event(self, event: QtCore.QEvent) -> bool:
         """Schedules input region updates when this widget changes."""
         result = super().event(event)
+        if event.type() == QtCore.QEvent.Type.Resize:
+            self._place_caption()
         if event.type() in (
             QtCore.QEvent.Type.LayoutRequest,
             QtCore.QEvent.Type.Resize,

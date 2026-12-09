@@ -2,16 +2,16 @@
 
 Native Windows title bar integration for PySide6 applications.
 
-- Native minimize, maximize, and close buttons managed by Windows
+- Native Windows frame: resize borders, shadow, snapping, Snap Layouts, and the system menu
 - Interactive Qt widgets in the title bar
-- Caption colors that follow the Qt palette
+- Windows 11-style caption buttons whose colors follow the Qt palette
 - Window classes based on both `QWidget` and `QMainWindow`
 
-Qt draws the window icon and title. Windows manages the caption buttons on the same window.
+Qt draws the window icon, title, and caption buttons. Windows keeps managing the frame of the same window. No additional runtime is required.
 
 ## Installation
 
-Requires Windows, Python **3.11–3.14**, and **Windows App Runtime 1.7**. Install the runtime for your Python architecture using [Microsoft's installer](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads). Other runtime versions can coexist, but do not replace 1.7.
+Requires Windows 10 version 1809 or newer and Python **3.11–3.14**.
 
 ```powershell
 python -m pip install pyside6-native-titlebar
@@ -72,13 +72,13 @@ The title bar sits above the menu and toolbar areas. Standard methods such as `a
 
 Add controls with `window.titleBar().addWidget(widget)`. They receive normal Qt mouse, keyboard, and focus events. Free space remains available for dragging the window. `removeWidget(widget)` hides a control without deleting it; it stays owned by the title bar until reparented.
 
-Use `setWindowTitle()` and `setWindowIcon()` to update the caption, `window.titleBar().setTitleVisible(False)` or `setIconVisible(False)` to hide either element, and `window.setTallTitleBar(True)` for a taller caption area. Button colors follow `QPalette.Window` and `QPalette.WindowText`; Windows controls the close-button hover color.
+Use `setWindowTitle()` and `setWindowIcon()` to update the caption, `window.titleBar().setTitleVisible(False)` or `setIconVisible(False)` to hide either element, and `window.setTallTitleBar(True)` for a taller caption area. Button colors follow `QPalette.Window` and `QPalette.WindowText`; the close button keeps its red Windows hover color.
 
 Create and modify widgets on the QApplication GUI thread. Keep the standard window frame enabled; do not combine the library with frameless flags or another title bar integration. API details and ownership rules are documented in the docstrings.
 
 ## Button colors
 
-Caption buttons automatically fade when the window loses focus. A distinct `QPalette.Inactive.WindowText` color is preserved; otherwise, the inactive symbol color blends 40% of the active foreground with the inactive background. Windows manages the actual focus transition.
+Caption buttons automatically fade when the window loses focus. A distinct `QPalette.Inactive.WindowText` color is preserved; otherwise, the inactive symbol color blends 40% of the active foreground with the inactive background.
 
 Override individual states through the title bar of either window class:
 
@@ -96,9 +96,9 @@ bar.setButtonColor(role.HOVER_BACKGROUND, None)  # Restore one default.
 bar.resetButtonColors()  # Restore all palette-based defaults.
 ```
 
-`ButtonColorRole` provides `BACKGROUND` and `FOREGROUND` roles for the normal, `INACTIVE_`, `HOVER_`, and `PRESSED_` states. Overrides survive palette changes and reopening the window. `buttonColor()` and `buttonColors()` return independent copies of the resolved colors; `buttonColorsChanged` signals changes to explicit overrides. Native updates are applied on the next event-loop turn.
+`ButtonColorRole` provides `BACKGROUND` and `FOREGROUND` roles for the normal, `INACTIVE_`, `HOVER_`, and `PRESSED_` states. Overrides survive palette changes and reopening the window. `buttonColor()` and `buttonColors()` return independent copies of the resolved colors; `buttonColorsChanged` signals changes to explicit overrides, and the buttons repaint immediately.
 
-These settings affect the three native caption buttons. Use the Qt palette for the surrounding title bar and title text. Background colors support transparency; foreground alpha is ignored by Windows. Windows retains the close button's hover and pressed backgrounds, and Windows 10 may ignore custom caption colors.
+These settings affect the three caption buttons. Use the Qt palette for the surrounding title bar and title text. Background colors support transparency; foreground alpha is ignored. The close button keeps its red hover and pressed backgrounds.
 
 ## Examples
 
@@ -115,7 +115,7 @@ The [basic demo](https://github.com/Wuerfelhusten/pyside6-native-titlebar/blob/m
 
 ## Troubleshooting
 
-Check the installed dependencies and Windows App Runtime without opening a window:
+Check the installed dependencies and Windows version without opening a window:
 
 ```powershell
 python -m native_titlebar
@@ -123,6 +123,10 @@ python -m native_titlebar --json
 ```
 
 Window creation raises a `NativeTitleBarError` subclass if initialization fails. Later integration errors are logged and emitted through `window.integrationError`. Use `window.diagnostics()` for a structured snapshot of native geometry and the last error. Report problems through [GitHub Issues](https://github.com/Wuerfelhusten/pyside6-native-titlebar/issues).
+
+## Upgrading from 3.x
+
+Version 4 no longer uses the Windows App Runtime. Remove any runtime installation steps from your application. `RuntimeUnavailableError` no longer exists, and `python -m native_titlebar` reports `supported` instead of `runtime_available`.
 
 ## License
 

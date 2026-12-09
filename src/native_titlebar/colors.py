@@ -10,11 +10,11 @@ import enum
 
 
 class ButtonColorRole(enum.Enum):
-    """Identifies a native caption button color for TitleBar.setButtonColor().
+    """Identifies a caption button color for TitleBar.setButtonColor().
 
-    Colors apply to all three caption buttons. Windows retains the close
-    button's system hover and pressed backgrounds. Background colors support
-    transparency; Windows ignores alpha in foreground colors.
+    Colors apply to all three caption buttons. The close button keeps the
+    Windows red hover and pressed backgrounds. Background colors support
+    transparency; alpha in foreground colors is ignored.
 
     Attributes:
         BACKGROUND: Background while the window is active.

@@ -3,11 +3,11 @@
 
 """Copyright (c) Modding Forge.
 
-Embeds real Qt widgets beside Windows-managed caption controls.
+Embeds real Qt widgets in the caption of native Windows frames.
 
 Create a QApplication, instantiate NativeWindow or NativeMainWindow, and use
-window.titleBar().addWidget(). Window creation requires Windows App Runtime 1.7.
-Importing this package does not bootstrap the runtime or create a window.
+window.titleBar().addWidget(). Only Win32 and DWM are required; importing this
+package creates no window.
 """
 
 from native_titlebar import _version
@@ -23,7 +23,6 @@ GUIThreadError = errors.GUIThreadError
 NativeMainWindow = main_window.NativeMainWindow
 NativeTitleBarError = errors.NativeTitleBarError
 NativeWindow = window.NativeWindow
-RuntimeUnavailableError = errors.RuntimeUnavailableError
 TitleBar = titlebar.TitleBar
 UnsupportedPlatformError = errors.UnsupportedPlatformError
 __version__ = _version.__version__
@@ -34,7 +33,6 @@ __all__ = [
     "NativeMainWindow",
     "NativeTitleBarError",
     "NativeWindow",
-    "RuntimeUnavailableError",
     "TitleBar",
     "UnsupportedPlatformError",
     "__version__",

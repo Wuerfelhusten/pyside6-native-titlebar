@@ -3,12 +3,10 @@
 
 """Copyright (c) Modding Forge.
 
-Runs real HWND tests on a Windows desktop with Windows App Runtime 1.7.
+Runs real HWND tests on a Windows desktop session.
 """
 
 from collections.abc import Iterator
-from collections.abc import Mapping
-from collections.abc import Sequence
 import ctypes
 from ctypes import wintypes
 import sys
@@ -110,32 +108,114 @@ def _hit_test(
     )
 
 
-def _fail_button_colors(
-    button_colors: Mapping[native_titlebar.ButtonColorRole, QtGui.QColor],
-) -> None:
-    """Simulates failure while applying native caption colors."""
-    del button_colors  # The failure is independent of the requested colors.
+def _send(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+    message: int,
+    wparam: int,
+) -> int:
+    """Sends a window message with a zero LPARAM through Qt's window proc."""
+    api = ctypes.WinDLL("user32", use_last_error=True)
+    api.SendMessageW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    ]
+    api.SendMessageW.restype = ctypes.c_ssize_t
+    return int(api.SendMessageW(int(window.winId()), message, wparam, 0))
+
+
+def _client_top(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> int:
+    """Returns the screen y coordinate of the client area's top edge."""
+    api = ctypes.WinDLL("user32", use_last_error=True)
+    api.ClientToScreen.argtypes = [
+        wintypes.HWND,
+        ctypes.POINTER(wintypes.POINT),
+    ]
+    api.ClientToScreen.restype = wintypes.BOOL
+    point = wintypes.POINT(0, 0)
+    assert api.ClientToScreen(int(window.winId()), ctypes.byref(point))
+    return int(point.y)
+
+
+def _fail_metrics() -> tuple[int, int, int, int]:
+    """Simulates failure while reading native caption metrics."""
     msg = "simulated native failure"
     raise OSError(msg)
 
 
-def test_caption_controls_are_children_of_the_only_visible_root(
+def test_caption_moves_into_client_area_of_the_only_visible_root(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:
-    """Checks HWND ownership and the native frame's required window styles."""
+    """Keeps native frame styles while the client area starts at the top."""
     info = window.diagnostics()
     assert info["visible_top_level_count"] == 1
     assert info["has_native_caption"]
     assert info["has_system_menu"]
     assert info["has_resize_border"]
-    caption = [
-        c
-        for c in info["children"]
-        if c["class"] == "ReunionWindowingCaptionControls"
-    ]
-    assert len(caption) == 1
-    assert caption[0]["root_hwnd"] == info["hwnd"]
+    assert not info["children"]
+    assert _client_top(window) == info["window_rect"][1]
     assert info["last_error"] is None
+
+
+def test_caption_buttons_report_native_hit_areas(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """Reports buttons, top resize band, and caption to Windows."""
+    info = window.diagnostics()
+    width = info["client_size"][0]
+    height = info["titlebar_height_px"]
+    button = info["insets_px"][1] // 3
+    middle = height // 2
+    assert _hit_test(window, width - button // 2, middle) == 20  # HTCLOSE
+    assert _hit_test(window, width - button * 3 // 2, middle) == 9  # HTMAX
+    assert _hit_test(window, width - button * 5 // 2, middle) == 8  # HTMIN
+    assert _hit_test(window, width // 3, 1) == 12  # HTTOP
+    assert _hit_test(window, width // 3, middle) == 2  # HTCAPTION
+    assert _hit_test(window, width // 3, height + 20) == 1  # HTCLIENT
+
+
+def test_caption_buttons_track_hover_and_click(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """Forwards hover and press state, and clicks minimize the window."""
+    area = geometry.HitArea
+    frame = window._integration._backend
+    assert frame is not None
+    caption = window.titleBar()._caption
+    assert caption.state().buttons == (area.MINIMIZE, area.MAXIMIZE, area.CLOSE)
+    # The real pointer is elsewhere, so Windows may post a leave right away.
+    # Check the frame synchronously; the painted state follows one sync later.
+    assert _send(window, 0x00A0, area.MAXIMIZE) == 0  # WM_NCMOUSEMOVE
+    assert frame.captionState().hovered == area.MAXIMIZE
+    window._integration.sync_safely()
+    assert caption.state().hovered == area.MAXIMIZE
+    _send(window, 0x02A2, 0)  # WM_NCMOUSELEAVE
+    assert frame.captionState().hovered is None
+    assert _send(window, 0x00A1, area.MINIMIZE) == 0  # WM_NCLBUTTONDOWN
+    assert frame.captionState().pressed == area.MINIMIZE
+    assert _send(window, 0x00A2, area.MINIMIZE) == 0  # WM_NCLBUTTONUP
+    assert frame.captionState().pressed is None
+    _settle()
+    assert window.isMinimized()
+    window.showNormal()
+    _settle()
+
+
+def test_painted_buttons_use_resolved_background(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """Paints the caption button background from the resolved colors."""
+    role = native_titlebar.ButtonColorRole
+    bar = window.titleBar()
+    for item in (role.BACKGROUND, role.INACTIVE_BACKGROUND):
+        bar.setButtonColor(item, QtGui.QColor("#336699"))
+    _settle()
+    image = bar.grab().toImage()
+    pixel = image.pixelColor(image.width() - 2, int(image.height() * 0.2))
+    assert pixel.name() == "#336699"
 
 
 def test_resize_recenters_widget_and_updates_native_input_regions(
@@ -226,46 +306,19 @@ def test_palette_matches_native_buttons_and_hover_contrast_after_theme_changes(
         )
         window.setPalette(palette)
         _settle()
-        assert window._integration._backend is not None
-        assert window._integration._backend.native is not None
-        bar = window._integration._backend.native.title_bar
-        actual = bar.button_background_color
-        assert actual is not None
-        expected = QtGui.QColor(background)
-        assert (actual.r, actual.g, actual.b) == (
-            expected.red(),
-            expected.green(),
-            expected.blue(),
-        )
+        role = native_titlebar.ButtonColorRole
+        resolved = window.titleBar().buttonColors()
+        assert resolved[role.BACKGROUND].name() == background
         normal_lightness = QtGui.QColor(background).lightnessF()
-        hover = bar.button_hover_background_color
-        pressed = bar.button_pressed_background_color
-        assert hover is not None
-        assert pressed is not None
-        hover_lightness = QtGui.QColor(hover.r, hover.g, hover.b).lightnessF()
-        pressed_lightness = QtGui.QColor(
-            pressed.r, pressed.g, pressed.b
-        ).lightnessF()
+        hover_lightness = resolved[role.HOVER_BACKGROUND].lightnessF()
+        pressed_lightness = resolved[role.PRESSED_BACKGROUND].lightnessF()
         if normal_lightness < 0.5:
             assert normal_lightness < hover_lightness < pressed_lightness
         else:
             assert normal_lightness > hover_lightness > pressed_lightness
-        for actual in (
-            bar.button_hover_foreground_color,
-            bar.button_pressed_foreground_color,
-        ):
-            assert actual is not None
-            expected = QtGui.QColor(text)
-            assert (actual.r, actual.g, actual.b) == (
-                expected.red(),
-                expected.green(),
-                expected.blue(),
-            )
-        inactive = bar.button_inactive_foreground_color
-        assert inactive is not None
-        inactive_lightness = QtGui.QColor(
-            inactive.r, inactive.g, inactive.b
-        ).lightnessF()
+        for item in (role.HOVER_FOREGROUND, role.PRESSED_FOREGROUND):
+            assert resolved[item].name() == text
+        inactive_lightness = resolved[role.INACTIVE_FOREGROUND].lightnessF()
         text_lightness = QtGui.QColor(text).lightnessF()
         assert abs(inactive_lightness - normal_lightness) < abs(
             text_lightness - normal_lightness
@@ -293,28 +346,8 @@ def test_button_color_overrides_survive_theme_changes_and_reopening(
     window.close()
     window.show()
     _settle()
-    assert window._integration._backend is not None
-    assert window._integration._backend.native is not None
-    bar = window._integration._backend.native.title_bar
-    actual = {
-        role.BACKGROUND: bar.button_background_color,
-        role.FOREGROUND: bar.button_foreground_color,
-        role.INACTIVE_BACKGROUND: bar.button_inactive_background_color,
-        role.INACTIVE_FOREGROUND: bar.button_inactive_foreground_color,
-        role.HOVER_BACKGROUND: bar.button_hover_background_color,
-        role.HOVER_FOREGROUND: bar.button_hover_foreground_color,
-        role.PRESSED_BACKGROUND: bar.button_pressed_background_color,
-        role.PRESSED_FOREGROUND: bar.button_pressed_foreground_color,
-    }
-    for item, native_color in actual.items():
-        assert native_color is not None
-        assert (
-            native_color.r,
-            native_color.g,
-            native_color.b,
-            native_color.a,
-        ) == expected[item].getRgb()
-        assert title_bar.buttonColor(item) == expected[item]
+    for item, color in expected.items():
+        assert title_bar.buttonColor(item) == color
     assert window.lastError() is None
 
 
@@ -354,13 +387,6 @@ def test_button_colors_reset_to_current_theme_and_validate_inputs(
     title_bar.resetButtonColors()
     assert signals.count() == 4
     assert title_bar.buttonColor(role.INACTIVE_FOREGROUND).name() == "#797979"
-    _settle()
-    assert window._integration._backend is not None
-    assert window._integration._backend.native is not None
-    bar = window._integration._backend.native.title_bar
-    native_color = bar.button_inactive_foreground_color
-    assert native_color is not None
-    assert (native_color.r, native_color.g, native_color.b) == (121, 121, 121)
 
 
 def test_button_color_api_requires_the_gui_thread(
@@ -428,59 +454,31 @@ def test_two_independent_windows_and_close_reopen(
     _settle()
     assert window.diagnostics()["last_error"] is None
     assert window._integration._backend is not None
-    assert window._integration._backend.native is not None
-    bar = window._integration._backend.native.title_bar
-    assert bar.extends_content_into_title_bar
+    assert window._integration._backend.attached
+    assert _client_top(window) == window.diagnostics()["window_rect"][1]
 
 
-def test_native_resize_defers_region_writes_but_keeps_widgets_centered(
+def test_native_event_accepts_pointer_and_integer_messages(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Checks that modal resizing defers native updates without freezing Qt."""
-    button = QtWidgets.QPushButton("Resize")
-    button.setFixedWidth(150)
-    window.titleBar().addWidget(button)
-    _settle()
-    assert window._integration._backend is not None
-    previous_regions = window._integration._backend.regions()
-    writes = []
-    original = window._integration._backend.setRegions
-
-    def record(regions: Sequence[geometry.Rect]) -> None:
-        """Records native updates while preserving their original behavior."""
-        writes.append(regions)
-        original(regions)
-
-    monkeypatch.setattr(window._integration._backend, "setRegions", record)
+    """Answers caption messages through both nativeEvent argument forms."""
     message = wintypes.MSG()
     message.hWnd = int(window.winId())
-    message.message = 0x0231
+    message.message = 0x00A0  # WM_NCMOUSEMOVE
+    message.wParam = int(geometry.HitArea.CLOSE)
     # Exercise Qt's actual pointer wrapper and its stub-declared integer form.
-    window.nativeEvent(
+    for pointer in (
+        shiboken6.VoidPtr(ctypes.addressof(message)),
+        ctypes.addressof(message),
+    ):
+        assert window.nativeEvent(
+            QtCore.QByteArray(b"windows_generic_MSG"), pointer
+        ) == (True, 0)
+    message.message = 0x0002  # WM_DESTROY is left to Qt.
+    assert window.nativeEvent(
         QtCore.QByteArray(b"windows_generic_MSG"),
         shiboken6.VoidPtr(ctypes.addressof(message)),
-    )
-    assert window.diagnostics()["in_native_move_size"]
-    for width in (1100, 700, 1200):
-        window.resize(width, 400)
-        _settle()
-        assert abs(button.geometry().center().x() - window.width() / 2) <= 1
-    assert not writes
-    assert window._integration._backend.regions() == previous_regions
-    message.message = 0x0232
-    window.nativeEvent(
-        QtCore.QByteArray(b"windows_generic_MSG"),
-        ctypes.addressof(message),
-    )
-    _settle()
-    assert not window.diagnostics()["in_native_move_size"]
-    assert writes
-    assert window._integration._backend.regions() != previous_regions
-    rect = window.diagnostics()["interactive_rectangles_px"][0]
-    assert (
-        _hit_test(window, rect["x"] + rect["width"] // 2, rect["y"] + 10) == 1
-    )
+    ) != (True, 0)
 
 
 def test_removed_titlebar_controls_can_be_reused(
@@ -537,7 +535,7 @@ def test_invalid_ownership_does_not_disrupt_existing_widgets(
 def test_tall_caption_survives_close_and_reopen(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:
-    """Uses actual SDK metrics before and after reopening the native window."""
+    """Uses actual caption metrics before and after reopening the window."""
     standard_height = window.titleBar().height()
     window.setTallTitleBar()
     _settle()
@@ -615,21 +613,17 @@ def test_async_failure_is_signaled_and_cleared_after_recovery(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Injects an OSError at the Qt/WinRT boundary and then restores it."""
+    """Injects an OSError at the Qt/Win32 boundary and then restores it."""
     failures: list[str] = []
     window.integrationError.connect(failures.append)
     assert window._integration._backend is not None
-    original = window._integration._backend.setButtonColors
+    original = window._integration._backend.metrics
 
-    monkeypatch.setattr(
-        window._integration._backend, "setButtonColors", _fail_button_colors
-    )
+    monkeypatch.setattr(window._integration._backend, "metrics", _fail_metrics)
     window._integration.sync_safely()
     assert window.lastError() == "simulated native failure"
     assert failures == [window.lastError()]
-    monkeypatch.setattr(
-        window._integration._backend, "setButtonColors", original
-    )
+    monkeypatch.setattr(window._integration._backend, "metrics", original)
     window._integration.sync_safely()
     assert window.lastError() is None
 

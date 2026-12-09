@@ -3,7 +3,7 @@
 
 """Copyright (c) Modding Forge.
 
-Checks an installed wheel without requiring a desktop or native runtime.
+Checks an installed wheel without requiring a desktop session.
 """
 
 import importlib.metadata
@@ -46,8 +46,8 @@ def main() -> int:
         message = "The installed wheel is missing its py.typed marker."
         raise RuntimeError(message)
     report = diagnostics.environmentReport()
-    if report["runtime_available"] is not None:
-        message = "Inspecting package metadata must not bootstrap the runtime."
+    if report["library"] != distribution.version:
+        message = "The environment report does not match the installed wheel."
         raise RuntimeError(message)
     print(json.dumps(report, indent=2))
     return 0
