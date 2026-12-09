@@ -266,9 +266,17 @@ def test_global_style_sheet_fonts_keep_caption_glyphs(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:
     """A theme's * { font-family } must not replace the icon glyph font."""
-    window.activateWindow()
+    # Equal active and inactive colors keep focus changes out of the images.
+    role = native_titlebar.ButtonColorRole
+    bar = window.titleBar()
+    bar.setButtonColor(
+        role.INACTIVE_BACKGROUND, bar.buttonColor(role.BACKGROUND)
+    )
+    bar.setButtonColor(
+        role.INACTIVE_FOREGROUND, bar.buttonColor(role.FOREGROUND)
+    )
     _settle()
-    caption = window.titleBar()._caption
+    caption = bar._caption
     before = caption.grab().toImage()
     window.setStyleSheet("* { font-family: 'Courier New'; font-size: 24pt; }")
     _settle()
