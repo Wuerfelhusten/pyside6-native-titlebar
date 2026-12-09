@@ -61,7 +61,7 @@ class TitleBar(QtWidgets.QWidget):
         self._layout.setSpacing(8)
         self._layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         self.setFixedHeight(32)
-        self._layout.setContentsMargins(150, 3, 150, 3)
+        self._update_margins()
 
     def setButtonColor(
         self, role: colors.ButtonColorRole, color: QtGui.QColor | None
@@ -253,6 +253,9 @@ class TitleBar(QtWidgets.QWidget):
     def setTitleVisible(self, visible: bool) -> None:  # noqa: FBT001
         """Shows or hides the painted title, without changing windowTitle().
 
+        A hidden title also releases its reserved space on the left, so
+        controls can start next to the icon or the native left edge.
+
         Args:
             visible: Whether Qt should paint the window title in the title bar.
 
@@ -261,6 +264,7 @@ class TitleBar(QtWidgets.QWidget):
         """
         _qt.require_gui_thread()
         self._title_visible = visible
+        self._update_margins()
         self.update()
 
     # Qt's toggled(bool) signal passes its value positionally.
@@ -275,6 +279,7 @@ class TitleBar(QtWidgets.QWidget):
         """
         _qt.require_gui_thread()
         self._icon_visible = visible
+        self._update_margins()
         self.update()
 
     def setNativeMetrics(
@@ -297,12 +302,22 @@ class TitleBar(QtWidgets.QWidget):
             return
         self._native_metrics = metrics
         self._native_left, self._native_right = metrics[1:]
-        # Symmetric space keeps a single control centered in the whole window.
-        inset = max(self._native_left, self._native_right) + 12
         self.setFixedHeight(metrics[0])
-        self._layout.setContentsMargins(inset, 3, inset, 3)
-        self._layout.activate()
+        self._update_margins()
         self.update()
+
+    def _update_margins(self) -> None:
+        """Reserves left space only for the painted caption content."""
+        right = self._native_right + 12
+        if self._title_visible:
+            # Symmetric space keeps a single control centered in the window.
+            left = right = max(self._native_left + 12, right)
+        elif self._icon_visible:
+            left = self._native_left + 8 + 16 + 8
+        else:
+            left = self._native_left + 8
+        self._layout.setContentsMargins(left, 3, right, 3)
+        self._layout.activate()
 
     def _caption_rect(self) -> QtCore.QRect:
         """Returns logical caption space before the first visible control."""
