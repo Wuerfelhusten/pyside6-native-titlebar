@@ -72,6 +72,10 @@ The title bar sits above the menu and toolbar areas. Standard methods such as `a
 
 Add controls with `window.titleBar().addWidget(widget)`. They receive normal Qt mouse, keyboard, and focus events. Free space remains available for dragging the window. `removeWidget(widget)` hides a control without deleting it; it stays owned by the title bar until reparented.
 
+Use `insertWidget(index, widget)` to place a control before existing ones, for example a `QMenuBar` at index 0. `setVerticalPadding(top, bottom)` changes the default 3-pixel space above and below controls; use `0, 0` for a menu bar.
+
+`setTitleAlignment(Qt.AlignmentFlag.AlignHCenter)` centers the title in the window. A centered title moves aside for controls, is elided when space runs out, and frees the left side for controls such as a menu bar. `setTitleColor(color, inactive=True)` or `qproperty-inactiveTitleForeground` sets a separate title color for inactive windows, which a style sheet `color` rule cannot.
+
 Use `setWindowTitle()` and `setWindowIcon()` to update the caption, `window.titleBar().setTitleVisible(False)` or `setIconVisible(False)` to hide either element, and `window.setTallTitleBar(True)` for a taller caption area. Button colors follow `QPalette.Window` and `QPalette.WindowText`; the close button turns Windows red under the pointer.
 
 Create and modify widgets on the QApplication GUI thread. Keep the standard window frame enabled; do not combine the library with frameless flags or another title bar integration. API details and ownership rules are documented in the docstrings.

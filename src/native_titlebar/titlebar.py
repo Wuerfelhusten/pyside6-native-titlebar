@@ -37,6 +37,20 @@ def _color_property(role: colors.ButtonColorRole) -> QtCore.Property:
     return QtCore.Property(QtGui.QColor, read, write)
 
 
+def _title_property(*, inactive: bool) -> QtCore.Property:
+    """Exposes one title text color as a Qt property for style sheets."""
+
+    def read(bar: TitleBar) -> QtGui.QColor:
+        """Returns the resolved title color."""
+        return bar.titleColor(inactive=inactive)
+
+    def write(bar: TitleBar, color: QtGui.QColor) -> None:
+        """Overrides the title color, as setTitleColor() does."""
+        bar.setTitleColor(color, inactive=inactive)
+
+    return QtCore.Property(QtGui.QColor, read, write)
+
+
 class TitleBar(QtWidgets.QWidget):
     """A title bar with real Qt controls and optional window icon/title.
 
@@ -44,9 +58,10 @@ class TitleBar(QtWidgets.QWidget):
     Each registered widget and its descendants receive normal Qt input.
     Unoccupied space remains available for native window dragging.
 
-    Style sheets select it as #nativeTitleBar. Background and color style the
-    bar and title; every ButtonColorRole is also a QColor property, such as
-    qproperty-buttonHoverBackground or qproperty-closeHoverBackground.
+    Style sheets select it as #nativeTitleBar. Background, color, and font
+    style the bar and title; every ButtonColorRole is also a QColor property,
+    such as qproperty-buttonHoverBackground or qproperty-closeHoverBackground,
+    and qproperty-inactiveTitleForeground colors the title of inactive windows.
 
     Attributes:
         geometryChanged: Emitted when native input regions need recalculation.
@@ -63,6 +78,8 @@ class TitleBar(QtWidgets.QWidget):
         closeHoverForeground: Qt property for CLOSE_HOVER_FOREGROUND.
         closePressedBackground: Qt property for CLOSE_PRESSED_BACKGROUND.
         closePressedForeground: Qt property for CLOSE_PRESSED_FOREGROUND.
+        titleForeground: Qt property for the active title color.
+        inactiveTitleForeground: Qt property for the inactive title color.
     """
 
     geometryChanged = QtCore.Signal()
@@ -81,6 +98,8 @@ class TitleBar(QtWidgets.QWidget):
     closePressedBackground = _color_property(_role.CLOSE_PRESSED_BACKGROUND)
     closePressedForeground = _color_property(_role.CLOSE_PRESSED_FOREGROUND)
     del _role
+    titleForeground = _title_property(inactive=False)
+    inactiveTitleForeground = _title_property(inactive=True)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         """Creates the Qt title bar content on the GUI thread.
@@ -102,6 +121,9 @@ class TitleBar(QtWidgets.QWidget):
         self._native_right = 138
         self._title_visible = True
         self._icon_visible = True
+        self._title_centered = False
+        self._title_colors: dict[bool, QtGui.QColor] = {}
+        self._padding = (3, 3)
         # Caption buttons sit outside the layout, in the right native inset.
         self._caption = _caption_buttons.CaptionButtons(self.buttonColors, self)
         self.buttonColorsChanged.connect(self._caption.update)
@@ -235,7 +257,34 @@ class TitleBar(QtWidgets.QWidget):
                 or stretch is negative.
             TypeError: If widget is not a QWidget.
         """
+        self.insertWidget(-1, widget, stretch, alignment)
+
+    def insertWidget(
+        self,
+        index: int,
+        widget: QtWidgets.QWidget,
+        stretch: int = 0,
+        alignment: QtCore.Qt.AlignmentFlag | None = None,
+    ) -> None:
+        """Inserts an existing widget and transfers its Qt ownership here.
+
+        Args:
+            index: Layout position, counting widgets and stretches from the
+                left. A negative index appends, like addWidget().
+            widget: A live QWidget. Container widgets may hold child controls.
+            stretch: Nonnegative horizontal layout stretch factor.
+            alignment: Optional Qt alignment inside the assigned layout cell.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+            ValueError: If widget is already registered, deleted, an ancestor,
+                stretch is negative, or index is past the end of the layout.
+            TypeError: If widget is not a QWidget.
+        """
         _qt.require_gui_thread()
+        if index > self._layout.count():
+            msg = "index is past the end of the title bar layout."
+            raise ValueError(msg)
         _qt.require_widget(widget)
         if not shiboken6.isValid(widget):
             msg = "Cannot add a deleted widget."
@@ -250,7 +299,8 @@ class TitleBar(QtWidgets.QWidget):
             msg = "stretch must be nonnegative."
             raise ValueError(msg)
         self._widgets.append(widget)
-        self._layout.addWidget(
+        self._layout.insertWidget(
+            index,
             widget,
             stretch,
             QtCore.Qt.AlignmentFlag(0) if alignment is None else alignment,
@@ -330,6 +380,122 @@ class TitleBar(QtWidgets.QWidget):
         self._update_margins()
         self.update()
 
+    def setTitleAlignment(self, alignment: QtCore.Qt.AlignmentFlag) -> None:
+        """Paints the title at the left edge or centered in the title bar.
+
+        A centered title releases the left layout space like a hidden title,
+        so controls can start next to the icon. It stays centered in the
+        window where possible, moves aside for controls, and is elided when
+        space runs out.
+
+        Args:
+            alignment: Qt.AlignmentFlag.AlignLeft or AlignHCenter.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+            ValueError: If the alignment is neither left nor centered.
+        """
+        _qt.require_gui_thread()
+        horizontal = alignment & QtCore.Qt.AlignmentFlag.AlignHorizontal_Mask
+        if horizontal not in (
+            QtCore.Qt.AlignmentFlag.AlignLeft,
+            QtCore.Qt.AlignmentFlag.AlignHCenter,
+        ):
+            msg = "alignment must be AlignLeft or AlignHCenter."
+            raise ValueError(msg)
+        self._title_centered = (
+            horizontal == QtCore.Qt.AlignmentFlag.AlignHCenter
+        )
+        self._update_margins()
+        self.update()
+
+    def titleAlignment(self) -> QtCore.Qt.AlignmentFlag:
+        """Returns AlignLeft or AlignHCenter for the painted title.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+        """
+        _qt.require_gui_thread()
+        if self._title_centered:
+            return QtCore.Qt.AlignmentFlag.AlignHCenter
+        return QtCore.Qt.AlignmentFlag.AlignLeft
+
+    def setTitleColor(
+        self, color: QtGui.QColor | None, *, inactive: bool = False
+    ) -> None:
+        """Overrides the title color, or restores the palette with None.
+
+        Without an override, the title uses QPalette.WindowText of the
+        active or inactive color group. Style sheets can set the same colors
+        through qproperty-titleForeground and qproperty-inactiveTitleForeground.
+
+        Args:
+            color: Valid QColor override, or None for the palette default.
+            inactive: Whether the color applies while the window is inactive.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+            TypeError: If color has an unsupported type.
+            ValueError: If color is an invalid QColor.
+        """
+        _qt.require_gui_thread()
+        self._validate_button_color(color)
+        if color is None:
+            self._title_colors.pop(inactive, None)
+        else:
+            self._title_colors[inactive] = QtGui.QColor(color)
+        self.update()
+
+    def titleColor(self, *, inactive: bool = False) -> QtGui.QColor:
+        """Returns a copy of the resolved title color.
+
+        Args:
+            inactive: Whether to return the color for inactive windows.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+        """
+        _qt.require_gui_thread()
+        override = self._title_colors.get(inactive)
+        if override is not None:
+            return QtGui.QColor(override)
+        group = (
+            QtGui.QPalette.ColorGroup.Inactive
+            if inactive
+            else QtGui.QPalette.ColorGroup.Active
+        )
+        return self.palette().color(group, QtGui.QPalette.ColorRole.WindowText)
+
+    def setVerticalPadding(self, top: int, bottom: int) -> None:
+        """Sets the space above and below the title bar controls.
+
+        The default of 3 pixels suits buttons and inputs. Use 0 for controls
+        that fill the whole caption height, such as a QMenuBar.
+
+        Args:
+            top: Nonnegative logical pixels above the controls.
+            bottom: Nonnegative logical pixels below the controls.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+            ValueError: If either value is negative.
+        """
+        _qt.require_gui_thread()
+        if top < 0 or bottom < 0:
+            msg = "Vertical padding must be nonnegative."
+            raise ValueError(msg)
+        self._padding = (top, bottom)
+        self._update_margins()
+
+    def verticalPadding(self) -> tuple[int, int]:
+        """Returns the top and bottom padding around title bar controls.
+
+        Raises:
+            GUIThreadError: If called outside the QApplication GUI thread.
+        """
+        _qt.require_gui_thread()
+        return self._padding
+
     def setNativeMetrics(
         self, height: int, left: int, right: int, scale: float
     ) -> None:
@@ -375,67 +541,78 @@ class TitleBar(QtWidgets.QWidget):
     def _update_margins(self) -> None:
         """Reserves left space only for the painted caption content."""
         right = self._native_right + 12
-        if self._title_visible:
+        if self._title_visible and not self._title_centered:
             # Symmetric space keeps a single control centered in the window.
             left = right = max(self._native_left + 12, right)
         elif self._icon_visible:
             left = self._native_left + 8 + 16 + 8
         else:
             left = self._native_left + 8
-        self._layout.setContentsMargins(left, 3, right, 3)
+        top, bottom = self._padding
+        self._layout.setContentsMargins(left, top, right, bottom)
         self._layout.activate()
 
-    def _caption_rect(self) -> QtCore.QRect:
-        """Returns logical caption space before the first visible control."""
-        left = self._native_left + 8
+    def _title_bounds(self) -> tuple[int, int]:
+        """Returns the free logical x range for the title text."""
+        left = self._native_left + 8 + (24 if self._icon_visible else 0)
         right = self.width() - self._native_right - 12
+        center = self.width() // 2
         for widget in self.widgets():
-            if not widget.isHidden():
-                right = min(right, widget.x() - 12)
-        return QtCore.QRect(left, 0, max(0, right - left), self.height())
+            if widget.isHidden():
+                continue
+            geo = widget.geometry()
+            if self._title_centered and geo.center().x() < center:
+                left = max(left, geo.x() + geo.width() + 12)
+            else:
+                right = min(right, geo.x() - 12)
+        return left, right
+
+    def _title_rect(self, text: str) -> tuple[QtCore.QRect, str]:
+        """Returns where to paint the title and its elided text."""
+        left, right = self._title_bounds()
+        metrics = self.fontMetrics()
+        elided = metrics.elidedText(
+            text, QtCore.Qt.TextElideMode.ElideRight, max(0, right - left)
+        )
+        width = min(metrics.horizontalAdvance(elided), max(0, right - left))
+        x = left
+        if self._title_centered:
+            x = min(max(self.width() // 2 - width // 2, left), right - width)
+        return QtCore.QRect(x, 0, width, self.height()), elided
 
     @typing_extensions.override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         """Paints the Qt-owned title and icon beside native caption buttons."""
         super().paintEvent(event)
         window = self.window()
-        rect = self._caption_rect()
         with QtGui.QPainter(self) as painter:
-            painter.setClipRect(rect)
             if self._icon_visible:
                 icon = window.windowIcon()
                 if icon.isNull():
                     icon = self.style().standardIcon(
                         QtWidgets.QStyle.StandardPixmap.SP_TitleBarMenuButton
                     )
-                icon_rect = QtCore.QRect(
-                    rect.left(), (self.height() - 16) // 2, 16, 16
+                icon.paint(
+                    painter,
+                    QtCore.QRect(
+                        self._native_left + 8, (self.height() - 16) // 2, 16, 16
+                    ),
                 )
-                icon.paint(painter, icon_rect)
-            text_rect = rect.adjusted(24 if self._icon_visible else 0, 0, 0, 0)
-            if self._title_visible and text_rect.width() > 0:
-                group = (
-                    QtGui.QPalette.ColorGroup.Active
-                    if window.isActiveWindow()
-                    else QtGui.QPalette.ColorGroup.Inactive
-                )
-                painter.setPen(
-                    self.palette().color(
-                        group, QtGui.QPalette.ColorRole.WindowText
-                    )
-                )
-                text = self.fontMetrics().elidedText(
-                    window.windowTitle(),
-                    QtCore.Qt.TextElideMode.ElideRight,
-                    text_rect.width(),
-                )
-                painter.drawText(
-                    text_rect,
-                    QtCore.Qt.AlignmentFlag.AlignLeft
-                    | QtCore.Qt.AlignmentFlag.AlignVCenter
-                    | QtCore.Qt.TextFlag.TextSingleLine,
-                    text,
-                )
+            if not self._title_visible:
+                return
+            rect, text = self._title_rect(window.windowTitle())
+            if rect.width() <= 0 or not text:
+                return
+            painter.setPen(
+                self.titleColor(inactive=not window.isActiveWindow())
+            )
+            painter.drawText(
+                rect,
+                QtCore.Qt.AlignmentFlag.AlignLeft
+                | QtCore.Qt.AlignmentFlag.AlignVCenter
+                | QtCore.Qt.TextFlag.TextSingleLine,
+                text,
+            )
 
     def interactiveRectangles(self, scale: float) -> list[geometry.Rect]:
         """Returns visible exclusions in window-relative physical pixels.

@@ -95,6 +95,7 @@ ignore = [
 "examples/**" = ["INP001"]
 # Integration tests inspect the internal Qt/Win32 boundary and inject failures.
 "tests/test_windows_integration.py" = ["SLF001"]
+"tests/test_titlebar.py" = ["SLF001"]
 # CLI reports are intentional stdout output.
 "src/native_titlebar/__main__.py" = ["T201"]
 # Release commands print validation results and diagnostic reports.
@@ -117,7 +118,9 @@ extend-ignore-names = [
   "buttonInactiveBackground", "buttonInactiveForeground",
   "buttonHoverBackground", "buttonHoverForeground", "buttonPressedBackground",
   "buttonPressedForeground", "closeHoverBackground", "closeHoverForeground",
-  "closePressedBackground", "closePressedForeground",
+  "closePressedBackground", "closePressedForeground", "insertWidget",
+  "setVerticalPadding", "verticalPadding", "setTitleAlignment", "titleAlignment",
+  "setTitleColor", "titleColor", "titleForeground", "inactiveTitleForeground",
 ]
 
 [tool.ruff.lint.pydocstyle]
