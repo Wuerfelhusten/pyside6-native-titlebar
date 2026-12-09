@@ -78,12 +78,11 @@ class WindowDiagnostics(FrameInfo):
 
     Attributes:
         qt_dpr: Qt device pixel ratio used for layout conversion.
-        titlebar_height_px: Native title bar height in physical pixels.
-        insets_px: Native left and right caption insets in physical pixels.
+        titlebar_height_px: Caption height in physical pixels.
+        insets_px: Left inset and caption-button width in physical pixels.
         drag_rectangles_px: Committed (x, y, width, height) drag rectangles.
         interactive_rectangles_px: Visible Qt controls excluded from dragging.
         last_error: Most recent asynchronous error, or None after recovery.
-        in_native_move_size: Whether Windows is in its modal move/resize loop.
     """
 
     qt_dpr: float
@@ -92,7 +91,6 @@ class WindowDiagnostics(FrameInfo):
     drag_rectangles_px: list[tuple[int, int, int, int]]
     interactive_rectangles_px: list[RectangleInfo]
     last_error: str | None
-    in_native_move_size: bool
 
 
 class EnvironmentReport(TypedDict):
@@ -106,9 +104,9 @@ class EnvironmentReport(TypedDict):
         os: Operating-system description.
         pyside6: Installed PySide6 version.
         qt: Loaded Qt version.
-        required_runtime: Required Windows App Runtime release.
-        runtime_available: Bootstrap result, or None if not requested.
-        error: Bootstrap error text, or None if no error was reported.
+        windows_build: Windows build number, or None on other platforms.
+        supported: Whether native windows can be created on this platform.
+        error: Reason native windows are unsupported, or None.
     """
 
     library: str
@@ -118,6 +116,6 @@ class EnvironmentReport(TypedDict):
     os: str
     pyside6: str
     qt: str
-    required_runtime: str
-    runtime_available: bool | None
+    windows_build: int | None
+    supported: bool
     error: str | None

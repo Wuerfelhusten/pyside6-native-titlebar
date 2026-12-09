@@ -19,18 +19,12 @@ from native_titlebar import reports
 from native_titlebar.platform import windows
 
 
-def environmentReport(
-    *, check_runtime: bool = False
-) -> reports.EnvironmentReport:
-    """Collects JSON-safe package, OS, and runtime information.
-
-    Args:
-        check_runtime: Whether to attempt loading Windows App Runtime 1.7.
-            This loads native libraries but creates no windows or application.
+def environmentReport() -> reports.EnvironmentReport:
+    """Collects JSON-safe package, OS, and platform support information.
 
     Returns:
-        A mapping of versions, architecture, runtime availability, and an error
-        message. runtime_available is None when no check was requested.
+        A mapping of versions, architecture, the Windows build, whether this
+        platform supports native windows, and the reason if it does not.
     """
     report: reports.EnvironmentReport = {
         "library": _version.__version__,
@@ -40,16 +34,15 @@ def environmentReport(
         "os": platform.platform(),
         "pyside6": PySide6.__version__,
         "qt": QtCore.qVersion(),
-        "required_runtime": "1.7",
-        "runtime_available": None,
+        "windows_build": (
+            sys.getwindowsversion().build if sys.platform == "win32" else None
+        ),
+        "supported": True,
         "error": None,
     }
-    if check_runtime:
-        try:
-            windows.ensureRuntime()
-        except errors.NativeTitleBarError as exc:
-            report["runtime_available"] = False
-            report["error"] = str(exc)
-        else:
-            report["runtime_available"] = True
+    try:
+        windows.requireSupportedWindows()
+    except errors.UnsupportedPlatformError as exc:
+        report["supported"] = False
+        report["error"] = str(exc)
     return report

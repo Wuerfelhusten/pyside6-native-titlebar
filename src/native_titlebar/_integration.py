@@ -31,8 +31,9 @@ if TYPE_CHECKING:
     from typing import SupportsInt
 
 _logger = logging.getLogger(__name__)
-_WM_ENTERSIZEMOVE = 0x0231
-_WM_EXITSIZEMOVE = 0x0232
+_WM_DPICHANGED = 0x02E0
+_WM_THEMECHANGED = 0x031A
+_WM_SETTINGCHANGE = 0x001A
 
 
 class WindowIntegration:
@@ -48,7 +49,7 @@ class WindowIntegration:
         """Prepares native state; attach() runs after the host is initialized.
 
         Args:
-            window: Top-level Qt widget whose HWND receives caption controls.
+            window: Top-level Qt widget whose HWND hosts the caption.
             bar: Qt title bar owned by the window.
             update_layout: Applies title bar geometry before hit testing.
             report_error: Emits asynchronous failures through the host signal.
@@ -57,9 +58,8 @@ class WindowIntegration:
         self._titlebar = bar
         self._update_layout = update_layout
         self._report_error = report_error
-        self._backend: windows.WindowsTitleBar | None = None
+        self._backend: windows.Win32Frame | None = None
         self._syncing = False
-        self._in_move_size = False
         self._last_error: str | None = None
         self._screen_handle: QtGui.QWindow | None = None
         self._tall_titlebar = False
@@ -67,27 +67,27 @@ class WindowIntegration:
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.sync_safely)
         bar.geometryChanged.connect(self._schedule_sync)
-        bar.buttonColorsChanged.connect(self._schedule_sync)
 
     def attach(self) -> None:
         """Attaches to the current HWND and reconnects screen notifications."""
         hwnd = int(self._window.winId())
         if (
             self._backend is not None
-            and self._backend.native is not None
+            and self._backend.attached
             and self._backend.hwnd == hwnd
         ):
             return
         if self._backend is not None:
             self._backend.close()
+        backend = windows.Win32Frame(hwnd, self._schedule_sync)
+        backend.setTall(tall=self._tall_titlebar)
+        # Route messages to the new frame before Windows recalculates it.
+        self._backend = backend
         try:
-            self._backend = windows.WindowsTitleBar(hwnd, self._schedule_sync)
-        except (ImportError, OSError) as exc:
-            msg = f"Cannot attach native title bar to HWND {hwnd}: {exc}"
+            backend.apply()
+        except OSError as exc:
+            msg = f"Cannot customize the frame of HWND {hwnd}: {exc}"
             raise errors.NativeTitleBarError(msg) from exc
-        self._backend.setTall(tall=self._tall_titlebar)
-        self._in_move_size = False
-        backend = self._backend
         self._window.destroyed.connect(backend.close)
         if self._screen_handle is not None and shiboken6.isValid(
             self._screen_handle
@@ -106,14 +106,14 @@ class WindowIntegration:
         """Selects tall captions, preserving the choice across HWND recreation.
 
         Args:
-            tall: Whether to use the SDK's taller caption area.
+            tall: Whether to use the taller caption area.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.
         """
         _qt.require_gui_thread()
         self._tall_titlebar = tall
-        if self._backend is not None and self._backend.native is not None:
+        if self._backend is not None and self._backend.attached:
             self._backend.setTall(tall=tall)
         self._schedule_sync()
 
@@ -135,12 +135,8 @@ class WindowIntegration:
             self._last_error = None
 
     def _sync(self) -> None:
-        """Updates Qt layout and native regions outside modal resizing."""
-        if (
-            self._syncing
-            or self._backend is None
-            or self._backend.native is None
-        ):
+        """Updates the Qt layout, caption buttons, and hit-test regions."""
+        if self._syncing or self._backend is None or not self._backend.attached:
             return
         # close() can destroy Qt's HWND without deleting the QWidget. Do not
         # accidentally recreate a hidden native window from a queued update.
@@ -162,21 +158,16 @@ class WindowIntegration:
                 return
             self._titlebar.show()
             self._titlebar.setNativeMetrics(height, left, right, scale)
+            self._titlebar.setCaptionState(self._backend.captionState())
             self._update_layout()
             bounds = geometry.Rect(
                 left, 0, max(0, width - left - right), height
             )
-            regions = geometry.dragRectangles(
-                bounds, self._titlebar.interactiveRectangles(scale)
+            self._backend.setRegions(
+                geometry.dragRectangles(
+                    bounds, self._titlebar.interactiveRectangles(scale)
+                )
             )
-            # Windows holds the mouse capture during its modal move/size loop.
-            # Qt can relayout continuously, but rewriting SDK drag regions here
-            # needlessly reconfigures the native input surface on every step.
-            # Commit the final hit areas after WM_EXITSIZEMOVE, before the next
-            # interaction. Programmatic resize stays live.
-            if not self._in_move_size:
-                self._backend.setRegions(regions)
-            self._backend.setButtonColors(self._titlebar.buttonColors())
         finally:
             self._syncing = False
 
@@ -206,24 +197,23 @@ class WindowIntegration:
         self,
         event_type: QtCore.QByteArray | bytes | bytearray | memoryview,
         pointer: shiboken6.VoidPtr,
-    ) -> None:
-        """Observes resize and theme messages without replacing Qt handling."""
+    ) -> int | None:
+        """Answers caption messages and observes DPI and theme changes.
+
+        Returns:
+            The message result, or None to continue with Qt's handling.
+        """
         if event_type != b"windows_generic_MSG":
-            return
+            return None
         # VoidPtr's __int__ method is absent from its shipped stub.
         address = int(cast("SupportsInt", pointer))
         msg = wintypes.MSG.from_address(address)
-        if msg.message == _WM_ENTERSIZEMOVE:
-            self._in_move_size = True
-            _logger.debug(
-                "Native move/size started; deferring drag-region writes"
-            )
-        elif msg.message == _WM_EXITSIZEMOVE:
-            self._in_move_size = False
-            _logger.debug("Native move/size ended; updating final drag regions")
+        if msg.message in (_WM_DPICHANGED, _WM_THEMECHANGED, _WM_SETTINGCHANGE):
             self._schedule_sync()
-        elif msg.message in (0x02E0, 0x031A, 0x001A):  # DPI, theme, settings
-            self._schedule_sync()
+        backend = self._backend
+        if backend is None or msg.hWnd != backend.hwnd:
+            return None
+        return backend.handleMessage(msg.message, msg.wParam, msg.lParam)
 
     def diagnostics(self) -> reports.WindowDiagnostics:
         """Returns a JSON-safe snapshot of native geometry and ownership.
@@ -234,7 +224,7 @@ class WindowIntegration:
 
         Returns:
             HWND, DPI, frame styles, child HWNDs, drag/control rectangles,
-            native resize-loop state, and the most recent asynchronous error.
+            and the most recent asynchronous error.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.
@@ -247,7 +237,7 @@ class WindowIntegration:
             msg = "No live native window to inspect."
             raise errors.NativeTitleBarError(msg)
         self._sync()
-        if self._backend is None or self._backend.native is None:
+        if self._backend is None or not self._backend.attached:
             msg = "No native title bar is attached."
             raise errors.NativeTitleBarError(msg)
         info = _win32.inspect_hwnd(int(self._window.winId()))
@@ -267,7 +257,6 @@ class WindowIntegration:
                 )
             ],
             last_error=self._last_error,
-            in_native_move_size=self._in_move_size,
         )
 
     def last_error(self) -> str | None:

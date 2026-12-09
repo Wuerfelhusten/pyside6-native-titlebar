@@ -47,9 +47,8 @@ def check_public_types(
         window.diagnostics()["interactive_rectangles_px"][0]["width"], int
     )
     assert_type(diagnostics.environmentReport(), reports.EnvironmentReport)
-    assert_type(
-        diagnostics.environmentReport()["runtime_available"], bool | None
-    )
+    assert_type(diagnostics.environmentReport()["supported"], bool)
+    assert_type(diagnostics.environmentReport()["windows_build"], int | None)
 
     # These negative contracts are never executed; mypy must reject each one.
     window.titleBar().addWidget("not a widget")  # type: ignore[arg-type]

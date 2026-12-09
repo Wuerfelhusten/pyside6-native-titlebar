@@ -3,11 +3,12 @@
 
 """Copyright (c) Modding Forge.
 
-Calculates half-open physical-pixel rectangles for native drag regions.
+Calculates half-open physical-pixel rectangles and native hit-test results.
 """
 
 from collections.abc import Iterable
 import dataclasses
+import enum
 import math
 
 
@@ -40,6 +41,10 @@ class Rect:
     def bottom(self) -> int:
         """Returns the exclusive bottom edge."""
         return self.y + self.height
+
+    def contains(self, x: int, y: int) -> bool:
+        """Returns whether a point lies inside the half-open rectangle."""
+        return self.x <= x < self.right() and self.y <= y < self.bottom()
 
     def subtract(self, other: "Rect") -> list["Rect"]:
         """Returns disjoint pieces of this rectangle outside another rectangle.
@@ -117,3 +122,92 @@ def dragRectangles(bounds: Rect, exclusions: Iterable[Rect]) -> list[Rect]:
             remaining.extend(region.subtract(exclusion))
         regions = remaining
     return regions
+
+
+class HitArea(enum.IntEnum):
+    """Win32 WM_NCHITTEST results reported for title bar areas.
+
+    Attributes:
+        CLIENT: Ordinary Qt input, including title bar widgets.
+        CAPTION: Draggable caption space.
+        MINIMIZE: Minimize caption button.
+        MAXIMIZE: Maximize or restore caption button; enables Snap Layouts.
+        TOP: Top resize border.
+        TOP_LEFT: Top-left resize corner.
+        TOP_RIGHT: Top-right resize corner.
+        CLOSE: Close caption button.
+    """
+
+    CLIENT = 1
+    CAPTION = 2
+    MINIMIZE = 8
+    MAXIMIZE = 9
+    TOP = 12
+    TOP_LEFT = 13
+    TOP_RIGHT = 14
+    CLOSE = 20
+
+
+@dataclasses.dataclass(frozen=True)
+class CaptionLayout:
+    """Physical caption geometry used to answer WM_NCHITTEST.
+
+    Attributes:
+        width: Client width in physical pixels.
+        height: Caption height in physical pixels; zero disables the caption.
+        resize_border: Top resize band height; zero while maximized.
+        buttons: Caption buttons and their client-relative rectangles.
+        drag: Draggable client-relative rectangles.
+    """
+
+    width: int
+    height: int
+    resize_border: int
+    buttons: tuple[tuple[HitArea, Rect], ...]
+    drag: tuple[Rect, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class CaptionState:
+    """Caption button presentation reported to the Qt title bar.
+
+    Attributes:
+        buttons: Visible caption buttons from left to right.
+        hovered: Button under the pointer, or None.
+        pressed: Button holding a pending click, or None.
+        maximized: Whether the maximize button shows the restore glyph.
+    """
+
+    buttons: tuple[HitArea, ...] = ()
+    hovered: HitArea | None = None
+    pressed: HitArea | None = None
+    maximized: bool = False
+
+
+def hitTest(layout: CaptionLayout, x: int, y: int) -> HitArea | None:
+    """Classifies a client-relative point inside the caption.
+
+    Args:
+        layout: Current physical caption geometry.
+        x: Client-relative horizontal position in physical pixels.
+        y: Client-relative vertical position in physical pixels.
+
+    Returns:
+        The caption area, or None to leave the point to Windows' default
+        handling, such as native borders and content below the caption.
+    """
+    if not 0 <= x < layout.width or not 0 <= y < layout.height:
+        return None
+    border = layout.resize_border
+    if y < border:
+        if x < border:
+            return HitArea.TOP_LEFT
+        return HitArea.TOP_RIGHT if x >= layout.width - border else HitArea.TOP
+    button = next(
+        (area for area, rect in layout.buttons if rect.contains(x, y)), None
+    )
+    if button is not None:
+        return button
+    if any(rect.contains(x, y) for rect in layout.drag):
+        return HitArea.CAPTION
+    return HitArea.CLIENT

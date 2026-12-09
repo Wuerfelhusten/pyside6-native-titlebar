@@ -24,7 +24,7 @@ from native_titlebar.platform import windows
 
 
 class NativeMainWindow(QtWidgets.QMainWindow):
-    """A QMainWindow with Windows-managed caption controls and Qt title widgets.
+    """A QMainWindow with a native frame and Qt widgets in its caption.
 
     Menus, toolbars, dock widgets, the status bar, and central content use the
     standard QMainWindow API. The title bar occupies an additional top content
@@ -46,11 +46,10 @@ class NativeMainWindow(QtWidgets.QMainWindow):
         Raises:
             GUIThreadError: If not on the QApplication GUI thread.
             UnsupportedPlatformError: If the platform is not supported.
-            RuntimeUnavailableError: If Windows App Runtime cannot be loaded.
             NativeTitleBarError: If native attachment fails.
         """
         _qt.require_gui_thread()
-        windows.ensureRuntime()
+        windows.requireSupportedWindows()
         self._ready = False
         self._content_margins = QtCore.QMargins()
         super().__init__(parent, QtCore.Qt.WindowType.Window)
@@ -184,7 +183,7 @@ class NativeMainWindow(QtWidgets.QMainWindow):
         """Selects tall captions, preserving the choice across HWND recreation.
 
         Args:
-            tall: Whether to use the SDK's taller caption area.
+            tall: Whether to use the taller caption area.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.
@@ -207,13 +206,15 @@ class NativeMainWindow(QtWidgets.QMainWindow):
         event_type: QtCore.QByteArray | bytes | bytearray | memoryview,
         message: int | shiboken6.VoidPtr,
     ) -> object:
-        """Observes native messages while preserving Qt's frame handling."""
+        """Answers caption messages; Qt handles all other native messages."""
         # Qt's stub declares int, but QWidget requires VoidPtr at runtime.
         pointer = (
             shiboken6.VoidPtr(message) if isinstance(message, int) else message
         )
         if self._ready:
-            self._integration.handle_native_event(event_type, pointer)
+            result = self._integration.handle_native_event(event_type, pointer)
+            if result is not None:
+                return True, result
         return super().nativeEvent(event_type, cast("int", pointer))
 
     def diagnostics(self) -> reports.WindowDiagnostics:
@@ -224,7 +225,7 @@ class NativeMainWindow(QtWidgets.QMainWindow):
 
         Returns:
             HWND, DPI, frame styles, child HWNDs, drag/control rectangles,
-            native resize-loop state, and the most recent asynchronous error.
+            and the most recent asynchronous error.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.

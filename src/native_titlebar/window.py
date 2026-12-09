@@ -23,10 +23,11 @@ from native_titlebar.platform import windows
 
 
 class NativeWindow(QtWidgets.QWidget):
-    """A QWidget window with Windows-managed caption controls.
+    """A QWidget window whose caption shares one row with Qt widgets.
 
-    Qt paints the icon, title, and embedded widgets. Windows App Runtime manages
-    the three caption controls on the same top-level HWND.
+    Qt paints the icon, title, embedded widgets, and caption buttons. Windows
+    keeps the native frame: resize borders, shadow, snapping, Snap Layouts on
+    the maximize button, and the system menu.
 
     Attributes:
         integrationError: Signal carrying a message for asynchronous failures.
@@ -44,11 +45,10 @@ class NativeWindow(QtWidgets.QWidget):
         Raises:
             GUIThreadError: If not on the QApplication GUI thread.
             UnsupportedPlatformError: If the platform is not supported.
-            RuntimeUnavailableError: If Windows App Runtime cannot be loaded.
             NativeTitleBarError: If native attachment fails.
         """
         _qt.require_gui_thread()
-        windows.ensureRuntime()
+        windows.requireSupportedWindows()
         self._ready = False
         self._central: QtWidgets.QWidget | None = None
         super().__init__(parent, QtCore.Qt.WindowType.Window)
@@ -162,7 +162,7 @@ class NativeWindow(QtWidgets.QWidget):
         """Selects tall captions, preserving the choice across HWND recreation.
 
         Args:
-            tall: Whether to use the SDK's taller caption area.
+            tall: Whether to use the taller caption area.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.
@@ -183,13 +183,15 @@ class NativeWindow(QtWidgets.QWidget):
         event_type: QtCore.QByteArray | bytes | bytearray | memoryview,
         message: int | shiboken6.VoidPtr,
     ) -> object:
-        """Observes native messages while preserving Qt's frame handling."""
+        """Answers caption messages; Qt handles all other native messages."""
         # Qt's stub declares int, but QWidget requires VoidPtr at runtime.
         pointer = (
             shiboken6.VoidPtr(message) if isinstance(message, int) else message
         )
         if self._ready:
-            self._integration.handle_native_event(event_type, pointer)
+            result = self._integration.handle_native_event(event_type, pointer)
+            if result is not None:
+                return True, result
         return super().nativeEvent(event_type, cast("int", pointer))
 
     def diagnostics(self) -> reports.WindowDiagnostics:
@@ -200,7 +202,7 @@ class NativeWindow(QtWidgets.QWidget):
 
         Returns:
             HWND, DPI, frame styles, child HWNDs, drag/control rectangles,
-            native resize-loop state, and the most recent asynchronous error.
+            and the most recent asynchronous error.
 
         Raises:
             GUIThreadError: If called outside the QApplication GUI thread.

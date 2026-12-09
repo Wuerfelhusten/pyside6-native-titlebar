@@ -93,3 +93,22 @@ def test_transparent_background_preserves_inactive_contrast() -> None:
     assert result[role.PRESSED_BACKGROUND].getRgb() == (10, 20, 30, 40)
     assert result[role.FOREGROUND].getRgb() == (255, 255, 255, 255)
     assert result[role.INACTIVE_FOREGROUND].name() == "#797979"
+
+
+def test_close_roles_default_to_windows_red_and_accept_overrides() -> None:
+    """Keeps the Windows close colors unless a close role is overridden."""
+    role = native_titlebar.ButtonColorRole
+    defaults = _colors.resolve(QtGui.QPalette(), {})
+    assert set(defaults) == set(role)
+    assert defaults[role.CLOSE_HOVER_BACKGROUND].name() == "#c42b1c"
+    assert defaults[role.CLOSE_PRESSED_BACKGROUND].alpha() == 230
+    assert defaults[role.CLOSE_HOVER_FOREGROUND].name() == "#ffffff"
+    result = _colors.resolve(
+        QtGui.QPalette(),
+        {
+            role.CLOSE_HOVER_BACKGROUND: QtGui.QColor("#335577"),
+            role.CLOSE_PRESSED_FOREGROUND: QtGui.QColor(0, 0, 0, 10),
+        },
+    )
+    assert result[role.CLOSE_HOVER_BACKGROUND].name() == "#335577"
+    assert result[role.CLOSE_PRESSED_FOREGROUND].getRgb() == (0, 0, 0, 255)

@@ -12,6 +12,11 @@ from PySide6 import QtGui
 
 from native_titlebar import colors
 
+# Windows 11 close button colors under the pointer and while pressed.
+_CLOSE_RED = QtGui.QColor(196, 43, 28)
+_CLOSE_RED_PRESSED = QtGui.QColor(196, 43, 28, 230)
+_CLOSE_SYMBOL = QtGui.QColor(255, 255, 255)
+
 
 def _blend(
     background: QtGui.QColor, foreground: QtGui.QColor, amount: float
@@ -45,7 +50,7 @@ def resolve(
         overrides: Validated per-role colors owned by the caller.
 
     Returns:
-        All eight roles with opaque foregrounds and independent QColor values.
+        All roles with opaque foregrounds and independent QColor values.
     """
     role = colors.ButtonColorRole
     active_background = palette.color(
@@ -89,6 +94,10 @@ def resolve(
         role.HOVER_FOREGROUND: foreground,
         role.PRESSED_BACKGROUND: _blend(visible_background, foreground, 0.12),
         role.PRESSED_FOREGROUND: foreground,
+        role.CLOSE_HOVER_BACKGROUND: _CLOSE_RED,
+        role.CLOSE_HOVER_FOREGROUND: _CLOSE_SYMBOL,
+        role.CLOSE_PRESSED_BACKGROUND: _CLOSE_RED_PRESSED,
+        role.CLOSE_PRESSED_FOREGROUND: _CLOSE_SYMBOL,
     }
     resolved.update(overrides)
     result = {key: QtGui.QColor(color) for key, color in resolved.items()}
@@ -97,6 +106,8 @@ def resolve(
         role.INACTIVE_FOREGROUND,
         role.HOVER_FOREGROUND,
         role.PRESSED_FOREGROUND,
+        role.CLOSE_HOVER_FOREGROUND,
+        role.CLOSE_PRESSED_FOREGROUND,
     ):
         result[key].setAlpha(255)
     return result

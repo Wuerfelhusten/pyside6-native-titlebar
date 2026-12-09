@@ -15,9 +15,5 @@ class UnsupportedPlatformError(NativeTitleBarError):
     """The operating system does not support this backend."""
 
 
-class RuntimeUnavailableError(NativeTitleBarError):
-    """The required Windows App Runtime cannot be loaded."""
-
-
 class GUIThreadError(NativeTitleBarError):
     """A GUI operation was attempted without the QApplication GUI thread."""
