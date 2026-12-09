@@ -262,6 +262,22 @@ def test_caption_buttons_track_hover_and_click(
     _settle()
 
 
+def test_global_style_sheet_fonts_keep_caption_glyphs(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """A theme's * { font-family } must not replace the icon glyph font."""
+    window.activateWindow()
+    _settle()
+    caption = window.titleBar()._caption
+    before = caption.grab().toImage()
+    window.setStyleSheet("* { font-family: 'Courier New'; font-size: 24pt; }")
+    _settle()
+    try:
+        assert caption.grab().toImage() == before
+    finally:
+        window.setStyleSheet("")
+
+
 def test_close_hover_paints_its_own_color_role(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:

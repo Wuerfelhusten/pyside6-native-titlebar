@@ -57,10 +57,11 @@ class CaptionButtons(QtWidgets.QWidget):
             QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )
         self.setAccessibleName("Window controls")
-        font = QtGui.QFont()
-        font.setFamilies(_GLYPH_FONTS)
-        font.setPixelSize(10)
-        self.setFont(font)
+        # Painted directly, so style sheet rules such as * { font-family }
+        # cannot replace the icon font with one lacking these glyphs.
+        self._glyph_font = QtGui.QFont()
+        self._glyph_font.setFamilies(_GLYPH_FONTS)
+        self._glyph_font.setPixelSize(10)
 
     def state(self) -> geometry.CaptionState:
         """Returns the painted caption state."""
@@ -122,6 +123,7 @@ class CaptionButtons(QtWidgets.QWidget):
         palette = self._resolve_colors()
         width = self.width() / len(buttons)
         with QtGui.QPainter(self) as painter:
+            painter.setFont(self._glyph_font)
             for index, area in enumerate(buttons):
                 rect = QtCore.QRectF(index * width, 0, width, self.height())
                 background, foreground = self._colors_for(area, palette)
