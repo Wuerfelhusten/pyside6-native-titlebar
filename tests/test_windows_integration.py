@@ -140,6 +140,15 @@ def _client_top(
     return int(point.y)
 
 
+def _top_border(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> int:
+    """Returns the visible Windows 11 border kept above the client area."""
+    frame = window._integration._backend
+    assert frame is not None
+    return 0 if window.isMaximized() else frame._visible_border()
+
+
 def _fail_metrics() -> tuple[int, int, int, int]:
     """Simulates failure while reading native caption metrics."""
     msg = "simulated native failure"
@@ -156,7 +165,7 @@ def test_caption_moves_into_client_area_of_the_only_visible_root(
     assert info["has_system_menu"]
     assert info["has_resize_border"]
     assert not info["children"]
-    assert _client_top(window) == info["window_rect"][1]
+    assert _client_top(window) == info["window_rect"][1] + _top_border(window)
     assert info["last_error"] is None
 
 
@@ -177,6 +186,54 @@ def test_caption_buttons_report_native_hit_areas(
     assert _hit_test(window, width // 3, height + 20) == 1  # HTCLIENT
 
 
+class _TitleBarInfoEx(
+    ctypes.Structure
+):  # pylint: disable=too-few-public-methods
+    """Win32 TITLEBARINFOEX, as Snap Layouts reads it."""
+
+    _fields_ = (
+        ("cbSize", wintypes.DWORD),
+        ("rcTitleBar", wintypes.RECT),
+        ("rgstate", wintypes.DWORD * 6),
+        ("rgrect", wintypes.RECT * 6),
+    )
+
+
+def test_title_bar_info_reports_painted_buttons(
+    window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
+) -> None:
+    """Snap Layouts finds the maximize button where Qt paints it."""
+    api = ctypes.WinDLL("user32", use_last_error=True)
+    api.SendMessageW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        ctypes.POINTER(_TitleBarInfoEx),
+    ]
+    api.SendMessageW.restype = ctypes.c_ssize_t
+    for maximized in (False, True):
+        if maximized:
+            window.showMaximized()
+            _settle()
+        info = _TitleBarInfoEx(ctypes.sizeof(_TitleBarInfoEx))
+        api.SendMessageW(int(window.winId()), 0x033F, 0, ctypes.byref(info))
+        diagnostics = window.diagnostics()
+        width = diagnostics["client_size"][0]
+        height = diagnostics["titlebar_height_px"]
+        button = diagnostics["insets_px"][1] // 3
+        top = _client_top(window)
+        rect = info.rgrect[3]  # Maximize
+        assert rect.bottom - rect.top == height
+        assert rect.right - rect.left == button
+        assert rect.top == top
+        assert info.rcTitleBar.bottom - info.rcTitleBar.top == height
+        assert info.rgrect[5].right - info.rgrect[5].left == button
+        assert rect.right == info.rgrect[5].left
+        assert width > 0
+    window.showNormal()
+    _settle()
+
+
 def test_caption_buttons_track_hover_and_click(
     window: native_titlebar.NativeWindow | native_titlebar.NativeMainWindow,
 ) -> None:
@@ -188,7 +245,8 @@ def test_caption_buttons_track_hover_and_click(
     assert caption.state().buttons == (area.MINIMIZE, area.MAXIMIZE, area.CLOSE)
     # The real pointer is elsewhere, so Windows may post a leave right away.
     # Check the frame synchronously; the painted state follows one sync later.
-    assert _send(window, 0x00A0, area.MAXIMIZE) == 0  # WM_NCMOUSEMOVE
+    # DefWindowProc also receives the move, which opens Snap Layouts.
+    _send(window, 0x00A0, area.MAXIMIZE)  # WM_NCMOUSEMOVE
     assert frame.captionState().hovered == area.MAXIMIZE
     window._integration.sync_safely()
     assert caption.state().hovered == area.MAXIMIZE
@@ -455,7 +513,8 @@ def test_two_independent_windows_and_close_reopen(
     assert window.diagnostics()["last_error"] is None
     assert window._integration._backend is not None
     assert window._integration._backend.attached
-    assert _client_top(window) == window.diagnostics()["window_rect"][1]
+    top = window.diagnostics()["window_rect"][1]
+    assert _client_top(window) == top + _top_border(window)
 
 
 def test_native_event_accepts_pointer_and_integer_messages(
@@ -464,7 +523,7 @@ def test_native_event_accepts_pointer_and_integer_messages(
     """Answers caption messages through both nativeEvent argument forms."""
     message = wintypes.MSG()
     message.hWnd = int(window.winId())
-    message.message = 0x00A0  # WM_NCMOUSEMOVE
+    message.message = 0x00A1  # WM_NCLBUTTONDOWN
     message.wParam = int(geometry.HitArea.CLOSE)
     # Exercise Qt's actual pointer wrapper and its stub-declared integer form.
     for pointer in (
@@ -474,6 +533,7 @@ def test_native_event_accepts_pointer_and_integer_messages(
         assert window.nativeEvent(
             QtCore.QByteArray(b"windows_generic_MSG"), pointer
         ) == (True, 0)
+    _send(window, 0x02A2, 0)  # WM_NCMOUSELEAVE clears the pending press.
     message.message = 0x0002  # WM_DESTROY is left to Qt.
     assert window.nativeEvent(
         QtCore.QByteArray(b"windows_generic_MSG"),

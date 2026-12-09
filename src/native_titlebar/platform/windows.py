@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 _MINIMUM_WINDOWS_BUILD = 17763
+_WINDOWS_11_BUILD = 22000
+_DWMWA_VISIBLE_FRAME_BORDER_THICKNESS = 37
 _CAPTION_HEIGHT = 32
 _TALL_CAPTION_HEIGHT = 48
 _BUTTON_WIDTH = 46
@@ -42,6 +44,13 @@ _WM_NCLBUTTONUP = 0x00A2
 _WM_NCLBUTTONDBLCLK = 0x00A3
 _WM_SYSCOMMAND = 0x0112
 _WM_NCMOUSELEAVE = 0x02A2
+_WM_GETTITLEBARINFOEX = 0x033F
+# TITLEBARINFOEX.rgrect indices of the caption buttons.
+_TITLEBAR_INDEX = {
+    geometry.HitArea.MINIMIZE: 2,
+    geometry.HitArea.MAXIMIZE: 3,
+    geometry.HitArea.CLOSE: 5,
+}
 
 _GWL_STYLE = -16
 _WS_CAPTION = 0x00C00000
@@ -86,6 +95,19 @@ class _NcCalcSizeParams(  # pylint: disable=too-few-public-methods
     _fields_ = (("rgrc", wintypes.RECT * 3), ("lppos", ctypes.c_void_p))
 
 
+class _TitleBarInfoEx(  # pylint: disable=too-few-public-methods
+    ctypes.Structure
+):
+    """Win32 TITLEBARINFOEX; Windows reads caption button rectangles here."""
+
+    _fields_ = (
+        ("cbSize", wintypes.DWORD),
+        ("rcTitleBar", wintypes.RECT),
+        ("rgstate", wintypes.DWORD * 6),
+        ("rgrect", wintypes.RECT * 6),
+    )
+
+
 class _TrackMouseEvent(  # pylint: disable=too-few-public-methods
     ctypes.Structure
 ):
@@ -121,6 +143,8 @@ def _user32() -> ctypes.WinDLL:
         ctypes.POINTER(wintypes.POINT),
     ]
     api.ScreenToClient.restype = wintypes.BOOL
+    api.ClientToScreen.argtypes = api.ScreenToClient.argtypes
+    api.ClientToScreen.restype = wintypes.BOOL
     api.IsZoomed.argtypes = [wintypes.HWND]
     api.IsZoomed.restype = wintypes.BOOL
     api.GetDpiForWindow.argtypes = [wintypes.HWND]
@@ -151,6 +175,13 @@ def _dwmapi() -> ctypes.WinDLL:
         ctypes.POINTER(_Margins),
     ]
     api.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
+    api.DwmGetWindowAttribute.argtypes = [
+        wintypes.HWND,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    api.DwmGetWindowAttribute.restype = ctypes.c_long
     return api
 
 
@@ -352,7 +383,42 @@ class Win32Frame:
         if message == _WM_NCACTIVATE:
             # -1 keeps activation semantics without repainting a legacy frame.
             return int(_user32().DefWindowProcW(self.hwnd, message, wparam, -1))
-        return self._button_message(message, wparam)
+        if message == _WM_GETTITLEBARINFOEX:
+            return self._title_bar_info(message, wparam, lparam)
+        return self._button_message(message, wparam, lparam)
+
+    def _title_bar_info(self, message: int, wparam: int, lparam: int) -> int:
+        """Reports the real caption buttons, which Snap Layouts relies on.
+
+        DefWindowProc derives these rectangles from the removed native
+        caption, which leaves a one-pixel maximize button in normal windows.
+        """
+        result = int(
+            _user32().DefWindowProcW(self.hwnd, message, wparam, lparam)
+        )
+        layout = self.layout()
+        origin = wintypes.POINT(0, 0)
+        if not lparam or not _user32().ClientToScreen(
+            self.hwnd, ctypes.byref(origin)
+        ):
+            return result
+        info = _TitleBarInfoEx.from_address(lparam)
+
+        def screen(rect: geometry.Rect) -> wintypes.RECT:
+            """Converts a client rectangle to screen coordinates."""
+            return wintypes.RECT(
+                origin.x + rect.x,
+                origin.y + rect.y,
+                origin.x + rect.right(),
+                origin.y + rect.bottom(),
+            )
+
+        info.rcTitleBar = screen(
+            geometry.Rect(0, 0, layout.width, layout.height)
+        )
+        for area, rect in layout.buttons:
+            info.rgrect[_TITLEBAR_INDEX[area]] = screen(rect)
+        return result
 
     def _calc_size(self, message: int, wparam: int, lparam: int) -> int | None:
         """Keeps native side and bottom borders while removing the caption."""
@@ -365,7 +431,29 @@ class Win32Frame:
         if self._maximized():
             # Maximized windows extend past the monitor by their frame.
             params.rgrc[0].top += self._frame_thickness()
+        else:
+            # Windows 11 paints a visible top border over the client area.
+            # Leaving it non-client also lets Snap Layouts open for normal
+            # windows; without it, Windows never starts its hover tracking.
+            border = self._visible_border()
+            params.rgrc[0].top += border
+            params.rgrc[0].bottom += border
         return 0
+
+    def _visible_border(self) -> int:
+        """Returns the Windows 11 visible frame border, or zero before it."""
+        if sys.getwindowsversion().build < _WINDOWS_11_BUILD:
+            return 0
+        thickness = wintypes.UINT()
+        result = int(
+            _dwmapi().DwmGetWindowAttribute(
+                self.hwnd,
+                _DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                ctypes.byref(thickness),
+                ctypes.sizeof(thickness),
+            )
+        )
+        return int(thickness.value) if result >= 0 else 1
 
     def _hit_test(self, lparam: int) -> int | None:
         """Classifies the screen position packed into LPARAM."""
@@ -378,12 +466,13 @@ class Win32Frame:
         area = geometry.hitTest(self.layout(), point.x, point.y)
         return None if area is None else int(area)
 
-    def _button_message(self, message: int, wparam: int) -> int | None:
+    def _button_message(
+        self, message: int, wparam: int, lparam: int
+    ) -> int | None:
         """Tracks hover, press, and click state for Qt-painted buttons."""
         area = geometry.HitArea(wparam) if wparam in _BUTTON_AREAS else None
         if message == _WM_NCMOUSEMOVE:
-            self._set_hovered(area)
-            return 0 if area is not None else None
+            return self._mouse_move(area, wparam, lparam)
         if message == _WM_NCMOUSELEAVE:
             self._tracking = False
             self._pressed = None
@@ -403,6 +492,19 @@ class Win32Frame:
             self._notify()
             return 0
         return None
+
+    def _mouse_move(
+        self, area: geometry.HitArea | None, wparam: int, lparam: int
+    ) -> int | None:
+        """Updates hover state and lets Windows track the caption buttons."""
+        self._set_hovered(area)
+        if area is None:
+            return None
+        # Windows 11 opens Snap Layouts over HTMAXBUTTON only when
+        # DefWindowProc sees the move. Qt never forwards it there itself.
+        return int(
+            _user32().DefWindowProcW(self.hwnd, _WM_NCMOUSEMOVE, wparam, lparam)
+        )
 
     def _set_hovered(self, area: geometry.HitArea | None) -> None:
         """Updates the hovered button and requests a non-client leave event."""
